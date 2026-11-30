@@ -1,0 +1,155 @@
+{
+  "id": "shelter_support",
+  "number": "1.1",
+  "title": "Поддержка приютов",
+  "source": "Раздел 1.xlsx",
+  "entry": "recipient",
+  "nodes": {
+    "recipient": {
+      "row": 3,
+      "type": "choice",
+      "text": "Для кого нужна помощь?",
+      "options": [
+        {
+          "label": "Нужны корма, лекарства или другая помощь для приюта",
+          "next": "shelter"
+        },
+        {
+          "label": "Нужны корма, лекарства или другая помощь для меня, для моих животных",
+          "next": "stop_owner"
+        }
+      ]
+    },
+    "shelter": {
+      "row": 4,
+      "type": "text",
+      "text": "Какой приют вы представляете?",
+      "field": {
+        "card": "request",
+        "name": "Название приюта",
+        "source_type": "текстовое"
+      },
+      "next": "city"
+    },
+    "city": {
+      "row": 5,
+      "type": "text",
+      "text": "В каком городе находится приют?",
+      "field": {
+        "card": "request",
+        "name": "Город",
+        "source_type": "текстовое"
+      },
+      "next": "first_contact"
+    },
+    "first_contact": {
+      "row": 6,
+      "type": "choice",
+      "text": "Ваш приют уже общался с фондом?",
+      "options": [
+        {
+          "label": "Да",
+          "next": "request",
+          "value": false
+        },
+        {
+          "label": "Нет, первое обращение",
+          "next": "request",
+          "value": true
+        }
+      ],
+      "field": {
+        "card": "request",
+        "name": "Первое общение?",
+        "source_type": "Чек-бокс"
+      }
+    },
+    "request": {
+      "row": 7,
+      "type": "text",
+      "text": "Какая именно помощь вам нужна?",
+      "field": {
+        "card": "request",
+        "name": "Запрос",
+        "source_type": "текстовое"
+      },
+      "next": "details"
+    },
+    "details": {
+      "row": 8,
+      "type": "choice",
+      "text": "Готовы ли вы подробно рассказать про приют сотруднику фонда?",
+      "options": [
+        {
+          "label": "Да",
+          "next": "name"
+        },
+        {
+          "label": "Нет",
+          "next": "stop_details"
+        }
+      ]
+    },
+    "stop_details": {
+      "row": 8,
+      "type": "stop",
+      "text": "К сожалению, без подробной информации мы не сможем корректно обработать ваш запрос."
+    },
+    "name": {
+      "row": 9,
+      "type": "name",
+      "text": "Как вас зовут? Укажите, пожалуйста, фамилию и имя.",
+      "field": {
+        "card": "applicant",
+        "name": "Фамилия, имя",
+        "source_type": "2 текстовых поля"
+      },
+      "next": "email",
+      "parts": [
+        "Фамилия",
+        "Имя"
+      ]
+    },
+    "email": {
+      "row": 10,
+      "type": "email",
+      "text": "Укажите, пожалуйста, адрес электронной почты, на которую вам можно направить ответ.",
+      "field": {
+        "card": "applicant",
+        "name": "Эл.почта",
+        "source_type": "e-mail"
+      },
+      "next": "consent"
+    },
+    "consent": {
+      "row": 11,
+      "type": "choice",
+      "text": "Даёте ли вы разрешение передать ваши персональные данные и суть запроса сотруднику фонда? Условия обработки персональных данных размещены тут: https://rayfund.ru/personal-data-usage-terms/",
+      "options": [
+        {
+          "label": "Да",
+          "next": "submit"
+        },
+        {
+          "label": "Нет",
+          "next": "stop_consent"
+        }
+      ]
+    },
+    "stop_consent": {
+      "row": 11,
+      "type": "stop",
+      "text": "К сожалению, без вашего разрешения я не смогу передать сотруднику ваш запрос."
+    },
+    "submit": {
+      "type": "submit",
+      "text": "Заявка сохранена на этом компьютере."
+    },
+    "stop_owner": {
+      "row": 13,
+      "type": "stop",
+      "text": "Фонд передаёт корма, лекарства и вещи приютам. Забота о домашних животных остаётся ответственностью их владельцев. Предоставить помощь по этому запросу мы не сможем.",
+      "editorial_note": "Рабочий текст для согласования. В таблице дано задание на текст."
+    }
+  }
+}

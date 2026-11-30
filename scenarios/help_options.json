@@ -1,0 +1,53 @@
+{
+  "id": "help_options",
+  "number": "2.5",
+  "title": "Не знаю как, но хочу помочь",
+  "source": "Раздел 2.xlsx",
+  "entry": "options",
+  "nodes": {
+    "options": {
+      "row": 54,
+      "type": "choice",
+      "text": "Вот здесь (https://rayfund.ru/help/volunteer/) мы рассказали про разные варианты волонтёрства. Посмотрите, пожалуйста, какой вариант вам подходит?",
+      "options": [
+        {
+          "label": "Стать волонтёром/помочь в приюте",
+          "next": "become_volunteer:location"
+        },
+        {
+          "label": "Помощь на мероприятиях",
+          "next": "skills:kind",
+          "select": "Помощь на мероприятиях"
+        },
+        {
+          "label": "Есть машина, могу помочь с перевозкой",
+          "next": "skills:kind",
+          "select": "Есть машина, могу помочь с перевозкой"
+        },
+        {
+          "label": "Интеллектуальное волонтёрство",
+          "next": "skills:kind",
+          "select": "Интеллектуальное волонтёрство"
+        },
+        {
+          "label": "Рукоделие",
+          "next": "skills:kind",
+          "select": "Рукоделие"
+        },
+        {
+          "label": "Сбор помощи",
+          "next": "donate_supplies:collection"
+        },
+        {
+          "label": "Бумага добра",
+          "next": "paper"
+        }
+      ]
+    },
+    "paper": {
+      "row": 55,
+      "type": "link",
+      "text": "Подробная информация о том, как собрать макулатуру и помочь бездомным животным, здесь: https://rayfund.ru/sdajte-bumagu-pomogite-bezdomnym-zhivotnym/"
+    }
+  }
+}
