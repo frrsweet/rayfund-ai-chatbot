@@ -122,7 +122,7 @@ def create_app(settings=None):
 
     @app.get("/demo")
     def demo():
-        return FileResponse(static / "demo.html")
+        return FileResponse(static / "demo_site.html")
 
     @app.get("/admin")
     def admin_page():
