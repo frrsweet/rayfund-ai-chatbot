@@ -15,13 +15,17 @@ def normalized(text):
 
 class Catalog:
     def __init__(self, root: Path):
+        self.root = root
+        self.reload()
+
+    def reload(self):
         def load(path):
-            return json.loads((root / path).read_text(encoding="utf-8"))
-        self.sections = load("scenarios/sections.json")
-        self.intents = {i["id"]: i for i in load("intents.yaml")}
-        self.flows = {key: load(i["flow"]) for key, i in self.intents.items()}
-        self.phrases = {key: [normalized(x) for x in i["paraphrases"]]
-                        for key, i in self.intents.items()}
+            return json.loads((self.root / path).read_text(encoding="utf-8"))
+        sections = load("scenarios/sections.json")
+        intents = {i["id"]: i for i in load("intents.yaml")}
+        flows = {key: load(i["flow"]) for key, i in intents.items()}
+        phrases = {key: [normalized(x) for x in i["paraphrases"]] for key, i in intents.items()}
+        self.sections, self.intents, self.flows, self.phrases = sections, intents, flows, phrases
 
     def match(self, query, section):
         query = normalized(query[:240])

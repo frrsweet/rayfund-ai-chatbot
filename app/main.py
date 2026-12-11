@@ -12,8 +12,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from .config import Settings
+from .config import DEFAULT_ADMIN_KEY, Settings
 from .engine import Catalog, Engine
+from .scenarios import ScenarioError, Scenarios
 from .service import Service
 from .store import Journal, Requests
 
@@ -120,6 +121,7 @@ def create_app(settings=None):
     journal = Journal(cfg.db_path)
     catalog = Catalog(cfg.root)
     service = Service(Engine(catalog, requests.save), journal)
+    store = Scenarios(cfg.root, cfg.db_path.parent / "scenario_history")
     limiter = RateLimiter(cfg.rate_limit)
     global_limiter = RateLimiter(cfg.global_rate_limit)
     captcha_gate = CaptchaGate(cfg.captcha_threshold, cfg.captcha_window, cfg.captcha_cooldown)
@@ -199,6 +201,84 @@ def create_app(settings=None):
         if not admin_ok(x_admin_key):
             return error(401, "Неверный ключ доступа.")
         return list(reversed(list(requests.entries())))
+
+    def guard(request, key, write=False):
+        if not admin_ok(key):
+            return error(401, "Неверный ключ доступа.")
+        if write and cfg.admin_key == DEFAULT_ADMIN_KEY:
+            local = request.client.host if request.client else ""
+            if cfg.trust_proxy or local not in {"127.0.0.1", "::1", "testclient"}:
+                return error(403, "Запись отключена: задайте свой ADMIN_KEY вместо стандартного.")
+        return None
+
+    def scenario_call(action, topics=()):
+        try:
+            result = action()
+        except ScenarioError as exc:
+            return error(exc.status, exc.errors[0], errors=exc.errors)
+        if topics:
+            service.apply_change(topics(result) if callable(topics) else topics)
+        return JSONResponse(result)
+
+    @app.get("/api/admin/scenarios")
+    def scenarios_list(request: Request, x_admin_key: str | None = Header(default=None)):
+        return guard(request, x_admin_key) or scenario_call(store.listing)
+
+    @app.get("/api/admin/scenario-history")
+    def scenarios_history(request: Request, x_admin_key: str | None = Header(default=None)):
+        return guard(request, x_admin_key) or JSONResponse(store.history())
+
+    @app.post("/api/admin/scenario-history/{stamp}/restore")
+    def scenarios_restore(stamp: str, request: Request, x_admin_key: str | None = Header(default=None)):
+        denied = guard(request, x_admin_key, True)
+        if denied:
+            return denied
+        def action():
+            return {"id": store.restore(stamp)}
+        return scenario_call(action, lambda r: [r["id"]])
+
+    @app.get("/api/admin/scenarios/{topic_id}")
+    def scenarios_get(topic_id: str, request: Request, x_admin_key: str | None = Header(default=None)):
+        return guard(request, x_admin_key) or scenario_call(lambda: store.get(topic_id))
+
+    @app.put("/api/admin/scenarios/{topic_id}")
+    async def scenarios_put(topic_id: str, request: Request, x_admin_key: str | None = Header(default=None)):
+        denied = guard(request, x_admin_key, True)
+        if denied:
+            return denied
+        try:
+            body = await request.json()
+            topic, flow, version = body["topic"], body["flow"], body["version"]
+            assert isinstance(topic, dict) and isinstance(flow, dict)
+        except (ValueError, KeyError, AssertionError):
+            return error(400, "Ожидаются поля topic, flow и version.")
+        return scenario_call(lambda: store.save(topic_id, topic, flow, version), [topic_id])
+
+    @app.post("/api/admin/scenarios")
+    async def scenarios_create(request: Request, x_admin_key: str | None = Header(default=None)):
+        denied = guard(request, x_admin_key, True)
+        if denied:
+            return denied
+        try:
+            body = await request.json()
+            topic_id, title, section = str(body["id"]), str(body["title"]).strip(), str(body["section"])
+        except (ValueError, KeyError):
+            return error(400, "Ожидаются поля id, title и section.")
+        return scenario_call(lambda: {**store.create(topic_id, title, section), "id": topic_id}, [topic_id])
+
+    @app.delete("/api/admin/scenarios/{topic_id}")
+    def scenarios_delete(topic_id: str, request: Request, x_admin_key: str | None = Header(default=None)):
+        denied = guard(request, x_admin_key, True)
+        if denied:
+            return denied
+        def action():
+            store.delete(topic_id)
+            return {"deleted": topic_id}
+        return scenario_call(action, [topic_id])
+
+    @app.get("/admin/scenarios")
+    def scenarios_page():
+        return FileResponse(static / "scenarios.html")
 
     @app.get("/")
     def index():

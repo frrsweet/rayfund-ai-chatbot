@@ -15,6 +15,19 @@ class Service:
         self.journal = journal
         self.sessions = {}
         self.lock = threading.Lock()
+        self.notices = {}
+
+    def apply_change(self, topic_ids):
+        topic_ids = set(topic_ids)
+        with self.lock:
+            self.engine.catalog.reload()
+            for sid, (_, state) in self.sessions.items():
+                touched = {state.topic} | {item[1] for item in state.history}
+                if touched & topic_ids:
+                    state.reset("")
+                    state.history.clear()
+                    state.revision += 1
+                    self.notices[sid] = "Сценарий обновили. Выберите тему ещё раз."
 
     def chat(self, msg):
         if not isinstance(msg, dict):
@@ -35,6 +48,13 @@ class Service:
             now = time.monotonic()
             self.sessions = {k: v for k, v in self.sessions.items() if now - v[0] < SESSION_TTL}
             old = self.sessions.get(sid)
+            if sid in self.notices:
+                notice = self.notices.pop(sid)
+                state = copy.deepcopy(old[1]) if old else Dialogue()
+                view = self.engine.render(state, notice)
+                self.sessions[sid] = now, state
+                self.record(sid, msg, "menu", view)
+                return view
             state = copy.deepcopy(old[1]) if old else Dialogue()
             prior = self.engine.current(state)["type"] if state.topic else "menu"
             if not old and msg.get("revision", 0) != 0:

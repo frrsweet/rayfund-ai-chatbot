@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Сценарии диалога</title>
+<style>
+  :root{--ink:#203a30;--bg:#edf0e9;--card:#fffefa;--line:#d4dbcf;--green:#214934;--gold:#efce69;--goldd:#ba8b26;--red:#823c22}
+  *{box-sizing:border-box}
+  body{margin:0;font:15px/1.45 "Segoe UI",Arial,sans-serif;color:var(--ink);background:var(--bg)}
+  header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+  h1{font-size:18px;margin:0;flex:1}
+  h2{font-size:16px;margin:0 0 8px}
+  a{color:var(--green)}
+  input,select,textarea{border:1px solid #afbdad;border-radius:8px;padding:7px 9px;font:inherit;color:inherit;background:#fff;max-width:100%}
+  textarea{width:100%;resize:vertical;min-height:64px}
+  button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid #b7c7b5;background:#fff;color:#214934;padding:7px 12px}
+  button.primary{background:var(--green);color:#fff;border-color:var(--green)}
+  button.danger{color:var(--red);border-color:#d8b3a4}
+  button.small{padding:3px 9px;font-size:13px}
+  button:disabled{opacity:.5;cursor:default}
+  button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--goldd);outline-offset:2px}
+  .layout{display:grid;grid-template-columns:260px minmax(0,1fr) minmax(0,420px);gap:14px;padding:14px 16px;align-items:start}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px}
+  .side button.topic{display:block;width:100%;text-align:left;margin:3px 0;border-color:transparent;background:transparent}
+  .side button.topic[aria-current="true"]{background:var(--gold);border-color:var(--goldd)}
+  .side h3{margin:12px 0 4px;font-size:13px;color:#5b6f62;text-transform:uppercase}
+  .step{border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0;background:#fcfdf9}
+  .step.focus{outline:3px solid var(--goldd)}
+  .step.bad{border-color:#d8b3a4}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+  .row>label{font-size:13px;color:#5b6f62}
+  .grow{flex:1;min-width:140px}
+  .badge{font-size:12px;background:#eef2e8;border-radius:6px;padding:1px 7px;color:#5b6f62}
+  .opt{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:5px 0;padding-left:10px;border-left:3px solid var(--gold)}
+  .msgs{margin:10px 0;padding:0;list-style:none}
+  .msgs li{padding:6px 10px;border-radius:8px;margin:4px 0;background:#f7e5dc;color:var(--red)}
+  .msgs li.warn{background:#fbf3d6;color:#6b5311}
+  .msgs li.ok{background:#e0efe4;color:#1d5a37}
+  #chart{overflow:auto;max-height:80vh}
+  #chart svg{max-width:none}
+  .tabs{display:flex;gap:6px;margin-bottom:10px}
+  .tabs button[aria-selected="true"]{background:var(--gold);border-color:var(--goldd)}
+  .hint{color:#5b6f62;font-size:13px}
+  [hidden]{display:none!important}
+  @media(max-width:1100px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Сценарии диалога</h1>
+  <a href="/admin">Журнал и заявки</a>
+  <input id="key" type="password" placeholder="Ключ доступа" aria-label="Ключ доступа" autocomplete="off">
+  <button id="login" class="primary" type="button">Войти</button>
+</header>
+<ul class="msgs" id="top-msgs" role="alert"></ul>
+<div class="layout" id="app" hidden>
+  <aside class="panel side">
+    <div class="tabs" role="tablist">
+      <button id="tab-topics" role="tab" aria-selected="true" type="button">Темы</button>
+      <button id="tab-history" role="tab" aria-selected="false" type="button">История</button>
+    </div>
+    <div id="topics"></div>
+    <div id="history" hidden></div>
+    <hr>
+    <h2>Новая тема</h2>
+    <div class="row"><input id="new-title" class="grow" placeholder="Название темы" aria-label="Название новой темы"></div>
+    <div class="row"><input id="new-id" class="grow" placeholder="id латиницей, например adopt_dog" aria-label="Идентификатор новой темы"></div>
+    <div class="row"><select id="new-section" aria-label="Раздел новой темы"></select></div>
+    <button id="create" type="button">Создать</button>
+  </aside>
+  <main class="panel" id="editor">
+    <p class="hint">Выберите тему слева.</p>
+  </main>
+  <section class="panel">
+    <h2>Схема темы</h2>
+    <p class="hint">Блок — шаг, стрелка — переход. Клик по блоку открывает шаг. Красные блоки недостижимы.</p>
+    <div id="chart"></div>
+  </section>
+</div>
+<script>
+(function () {
+  var TYPES = [["choice", "Выбор из кнопок"], ["text", "Ответ текстом"], ["name", "Фамилия и имя"], ["email", "Почта"], ["integer", "Число (возраст)"], ["url", "Ссылка"], ["info", "Сообщение (конец)"], ["link", "Ссылка на сайт (конец)"], ["stop", "Остановка (конец)"], ["submit", "Отправка заявки (конец)"]];
+  var TERMINAL = { info: 1, link: 1, stop: 1, submit: 1 };
+  var keyEl = document.getElementById("key");
+  var state = null;
+  var meta = null;
+  var chartTimer = null;
+  var mermaidReady = null;
+
+  try { keyEl.value = sessionStorage.getItem("rayKey") || ""; } catch (e) {}
+
+  function el(tag, attrs, children) {
+    var node = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === "text") node.textContent = attrs[k];
+      else if (k === "class") node.className = attrs[k];
+      else if (k.slice(0, 2) === "on") node.addEventListener(k.slice(2), attrs[k]);
+      else if (k === "value") node.value = attrs[k];
+      else if (attrs[k] === true) node.setAttribute(k, "");
+      else if (attrs[k] !== false && attrs[k] != null) node.setAttribute(k, attrs[k]);
+    });
+    (children || []).forEach(function (c) { node.appendChild(c); });
+    return node;
+  }
+
+  function api(method, path, body) {
+    var opts = { method: method, headers: { "X-Admin-Key": keyEl.value } };
+    if (body) { opts.headers["Content-Type"] = "application/json"; opts.body = JSON.stringify(body); }
+    return fetch(path, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (!r.ok) { var err = new Error(data.error || "Ошибка запроса"); err.errors = data.errors || [err.message]; err.status = r.status; throw err; }
+        return data;
+      });
+    });
+  }
+
+  function say(list, cls, target) {
+    var box = target || document.getElementById("top-msgs");
+    box.textContent = "";
+    list.forEach(function (t) { box.appendChild(el("li", { text: t, class: cls || "" })); });
+  }
+
+  function loadTopics(selectId) {
+    return api("GET", "/api/admin/scenarios").then(function (data) {
+      meta = data;
+      var box = document.getElementById("topics");
+      box.textContent = "";
+      var sel = document.getElementById("new-section");
+      sel.textContent = "";
+      Object.keys(data.sections).forEach(function (sid) {
+        sel.appendChild(el("option", { value: sid, text: data.sections[sid] }));
+        box.appendChild(el("h3", { text: data.sections[sid] }));
+        data.topics.filter(function (t) { return t.section === sid; }).forEach(function (t) {
+          box.appendChild(el("button", {
+            class: "topic", type: "button", "data-id": t.id,
+            "aria-current": state && state.topic.id === t.id ? "true" : "false",
+            text: (t.number ? t.number + " " : "") + t.title,
+            onclick: function () { openTopic(t.id); }
+          }));
+        });
+      });
+      document.getElementById("app").hidden = false;
+      if (selectId) openTopic(selectId);
+    });
+  }
+
+  function openTopic(id) {
+    return api("GET", "/api/admin/scenarios/" + encodeURIComponent(id)).then(function (data) {
+      state = data;
+      say([]);
+      render();
+      Array.prototype.forEach.call(document.querySelectorAll("#topics .topic"), function (b) {
+        b.setAttribute("aria-current", b.getAttribute("data-id") === id ? "true" : "false");
+      });
+    }).catch(fail);
+  }
+
+  function fail(err) { say(err.errors || [err.message]); }
+
+  function order() {
+    var nodes = state.flow.nodes, seen = [], queue = [state.flow.entry];
+    while (queue.length) {
+      var id = queue.shift();
+      if (!nodes[id] || seen.indexOf(id) >= 0) continue;
+      seen.push(id);
+      targets(nodes[id]).forEach(function (t) { if (t.indexOf(":") < 0) queue.push(t); });
+    }
+    var unreachable = Object.keys(nodes).filter(function (k) { return seen.indexOf(k) < 0; });
+    return { seen: seen, unreachable: unreachable };
+  }
+
+  function targets(node) {
+    var out = [];
+    (node.options || []).forEach(function (o) { if (o.next) out.push(o.next); });
+    if (node.next) out.push(node.next);
+    if (node.stop_if && node.stop_if.next) out.push(node.stop_if.next);
+    return out;
+  }
+
+  function stepLabel(id) {
+    var n = state.flow.nodes[id];
+    var text = n && n.text ? n.text.replace(/\s+/g, " ").slice(0, 40) : "";
+    return (text || "без текста") + " [" + id + "]";
+  }
+
+  function nextSelect(current, onchange, allowNew) {
+    var sel = el("select", { "aria-label": "Куда ведёт" });
+    Object.keys(state.flow.nodes).forEach(function (id) { sel.appendChild(el("option", { value: id, text: stepLabel(id) })); });
+    if (current && current.indexOf(":") >= 0) {
+      var parts = current.split(":");
+      var other = state.others[parts[0]];
+      var name = other ? other.title + " → " + (other.steps[parts[1]] || parts[1]) : current;
+      sel.appendChild(el("option", { value: current, text: "Другая тема: " + name }));
+    }
+    sel.appendChild(el("option", { value: "__new", text: "+ Новый шаг…" }));
+    sel.value = current || "";
+    if (!sel.value) { sel.selectedIndex = -1; }
+    sel.addEventListener("change", function () {
+      var value = sel.value;
+      if (value === "__new") value = addStep("text", true);
+      onchange(value);
+      render();
+    });
+    return sel;
+  }
+
+  function addStep(type, silent) {
+    var nodes = state.flow.nodes, n = 1;
+    while (nodes["step_" + n]) n++;
+    var id = "step_" + n;
+    var node = { type: type, text: "" };
+    if (type === "choice") node.options = [];
+    if (type === "text") node.next = "";
+    nodes[id] = node;
+    if (!silent) render(id);
+    return id;
+  }
+
+  function fieldInputs(id, node) {
+    var wrap = el("div", { class: "row" });
+    var type = node.type;
+    if (type === "choice") return wrap;
+    if (TERMINAL[type]) return wrap;
+    wrap.appendChild(el("label", { text: "Название в заявке:" }));
+    wrap.appendChild(el("input", {
+      class: "grow", value: node.field ? node.field.name : "", placeholder: "например, Город (пусто — не сохранять)",
+      oninput: function (e) {
+        var v = e.target.value;
+        if (!v.trim()) { delete node.field; return; }
+        node.field = node.field || { card: "request", name: v, source_type: "текстовое" };
+        node.field.name = v;
+      }
+    }));
+    wrap.appendChild(el("label", {}, [
+      el("input", { type: "checkbox", checked: node.optional ? true : false, onchange: function (e) { if (e.target.checked) node.optional = true; else delete node.optional; } }),
+      el("span", { text: " можно пропустить" })
+    ]));
+    return wrap;
+  }
+
+  function stepCard(id) {
+    var node = state.flow.nodes[id];
+    var card = el("div", { class: "step", id: "step-" + id });
+    var head = el("div", { class: "row" });
+    head.appendChild(el("span", { class: "badge", text: id }));
+    if (state.flow.entry === id) head.appendChild(el("span", { class: "badge", text: "первый шаг" }));
+    var typeSel = el("select", { "aria-label": "Тип шага" });
+    TYPES.forEach(function (t) { typeSel.appendChild(el("option", { value: t[0], text: t[1] })); });
+    typeSel.value = node.type;
+    typeSel.addEventListener("change", function () { changeType(id, typeSel.value); });
+    head.appendChild(typeSel);
+    if (state.flow.entry !== id) {
+      head.appendChild(el("button", { class: "small", type: "button", text: "Сделать первым", onclick: function () { state.flow.entry = id; render(id); } }));
+    }
+    head.appendChild(el("button", { class: "small danger", type: "button", text: "Удалить шаг", onclick: function () { removeStep(id); } }));
+    card.appendChild(head);
+    card.appendChild(el("textarea", {
+      "aria-label": "Текст шага", value: node.text || "", placeholder: "Что бот скажет на этом шаге",
+      oninput: function (e) { node.text = e.target.value; scheduleChart(); }
+    }));
+    if (node.type === "choice") {
+      (node.options || []).forEach(function (opt, index) {
+        var row = el("div", { class: "opt" });
+        row.appendChild(el("input", { class: "grow", value: opt.label || "", "aria-label": "Текст кнопки", placeholder: "Текст кнопки", oninput: function (e) { opt.label = e.target.value; scheduleChart(); } }));
+        row.appendChild(el("span", { text: "→" }));
+        row.appendChild(nextSelect(opt.next, function (v) { opt.next = v; }));
+        row.appendChild(el("button", { class: "small danger", type: "button", text: "×", "aria-label": "Удалить кнопку", onclick: function () { node.options.splice(index, 1); render(id); } }));
+        card.appendChild(row);
+      });
+      card.appendChild(el("button", { class: "small", type: "button", text: "+ Добавить кнопку", onclick: function () { node.options.push({ label: "", next: "" }); render(id); } }));
+    } else if (!TERMINAL[node.type]) {
+      var nextRow = el("div", { class: "row" });
+      nextRow.appendChild(el("label", { text: "Дальше:" }));
+      nextRow.appendChild(nextSelect(node.next, function (v) { node.next = v; }));
+      card.appendChild(nextRow);
+      card.appendChild(fieldInputs(id, node));
+      if (node.type === "integer") {
+        var rule = el("div", { class: "row" });
+        var below = el("input", { type: "number", value: node.stop_if ? node.stop_if.below : "", style: "width:80px", "aria-label": "Порог", onchange: function (e) {
+          if (e.target.value === "") { delete node.stop_if; render(id); return; }
+          node.stop_if = node.stop_if || { next: "" };
+          node.stop_if.below = parseInt(e.target.value, 10);
+          render(id);
+        } });
+        rule.appendChild(el("label", { text: "Если число меньше" }));
+        rule.appendChild(below);
+        if (node.stop_if) { rule.appendChild(el("span", { text: "→" })); rule.appendChild(nextSelect(node.stop_if.next, function (v) { node.stop_if.next = v; })); }
+        card.appendChild(rule);
+      }
+      if (node.type === "name") {
+        if (!node.parts) node.parts = ["surname", "first_name"];
+      }
+    }
+    return card;
+  }
+
+  function changeType(id, type) {
+    var node = state.flow.nodes[id], old = node.type;
+    if (old === type) return;
+    node.type = type;
+    if (type === "choice") { node.options = node.options || []; delete node.next; delete node.stop_if; }
+    else if (TERMINAL[type]) { delete node.options; delete node.next; delete node.stop_if; delete node.field; delete node.optional; }
+    else { delete node.options; if (node.next === undefined) node.next = ""; if (type !== "integer") delete node.stop_if; if (type === "name" && !node.parts) node.parts = ["surname", "first_name"]; }
+    render(id);
+  }
+
+  function removeStep(id) {
+    var nodes = state.flow.nodes;
+    var refs = Object.keys(nodes).filter(function (k) { return k !== id && targets(nodes[k]).indexOf(id) >= 0; });
+    var msg = "Удалить шаг?" + (refs.length ? " На него ссылаются другие шаги, их переходы нужно будет выбрать заново." : "");
+    if (!window.confirm(msg)) return;
+    delete nodes[id];
+    Object.keys(nodes).forEach(function (k) {
+      var n = nodes[k];
+      (n.options || []).forEach(function (o) { if (o.next === id) o.next = ""; });
+      if (n.next === id) n.next = "";
+      if (n.stop_if && n.stop_if.next === id) n.stop_if.next = "";
+    });
+    if (state.flow.entry === id) state.flow.entry = Object.keys(nodes)[0] || "";
+    render();
+  }
+
+  function topicBox() {
+    var t = state.topic;
+    var box = el("div", { class: "step" });
+    box.appendChild(el("h2", { text: "Тема" }));
+    var row1 = el("div", { class: "row" });
+    row1.appendChild(el("label", { text: "Название:" }));
+    row1.appendChild(el("input", { class: "grow", value: t.title || "", oninput: function (e) { t.title = e.target.value; } }));
+    var sec = el("select", { "aria-label": "Раздел" });
+    Object.keys(meta.sections).forEach(function (sid) { sec.appendChild(el("option", { value: sid, text: meta.sections[sid] })); });
+    sec.value = t.section;
+    sec.addEventListener("change", function () { t.section = sec.value; });
+    row1.appendChild(sec);
+    box.appendChild(row1);
+    var row2 = el("div", { class: "row" });
+    row2.appendChild(el("label", { text: "Ссылка на сайт (необязательно):" }));
+    row2.appendChild(el("input", { class: "grow", value: t.url || "", oninput: function (e) { t.url = e.target.value.trim() || null; } }));
+    box.appendChild(row2);
+    box.appendChild(el("p", { class: "hint", text: "Фразы, по которым бот узнаёт тему, когда человек пишет своими словами. Одна фраза в строке." }));
+    box.appendChild(el("textarea", {
+      "aria-label": "Фразы-перефразировки", style: "min-height:120px", value: (t.paraphrases || []).join("\n"),
+      oninput: function (e) { t.paraphrases = e.target.value.split("\n").map(function (x) { return x.trim(); }).filter(Boolean); }
+    }));
+    return box;
+  }
+
+  function render(focusId) {
+    var box = document.getElementById("editor");
+    box.textContent = "";
+    box.appendChild(topicBox());
+    var ord = order();
+    box.appendChild(el("h2", { text: "Шаги диалога" }));
+    ord.seen.concat(ord.unreachable).forEach(function (id) {
+      var card = stepCard(id);
+      if (ord.unreachable.indexOf(id) >= 0) { card.classList.add("bad"); card.insertBefore(el("p", { class: "hint", text: "На этот шаг никто не ссылается." }), card.firstChild); }
+      box.appendChild(card);
+    });
+    var add = el("div", { class: "row" });
+    var typeSel = el("select", { "aria-label": "Тип нового шага" });
+    TYPES.forEach(function (t) { typeSel.appendChild(el("option", { value: t[0], text: t[1] })); });
+    add.appendChild(el("button", { type: "button", text: "+ Добавить шаг", onclick: function () { addStep(typeSel.value); } }));
+    add.appendChild(typeSel);
+    box.appendChild(add);
+    var actions = el("div", { class: "row" });
+    actions.appendChild(el("button", { class: "primary", type: "button", id: "save", text: "Сохранить", onclick: save }));
+    actions.appendChild(el("button", { class: "danger", type: "button", text: "Удалить тему", onclick: removeTopic }));
+    box.appendChild(actions);
+    box.appendChild(el("ul", { class: "msgs", id: "form-msgs", role: "alert" }));
+    if (focusId) focusStep(focusId);
+    scheduleChart();
+  }
+
+  function focusStep(id) {
+    var card = document.getElementById("step-" + id);
+    if (!card) return;
+    card.scrollIntoView({ block: "center" });
+    card.classList.add("focus");
+    setTimeout(function () { card.classList.remove("focus"); }, 1500);
+  }
+
+  function save() {
+    var btn = document.getElementById("save");
+    btn.disabled = true;
+    api("PUT", "/api/admin/scenarios/" + encodeURIComponent(state.topic.id), { topic: state.topic, flow: state.flow, version: state.version })
+      .then(function (res) {
+        var lines = ["Сохранено. Бот уже использует новую версию. Люди, которые сейчас в этой теме, вернутся в меню."].concat(res.warnings || []);
+        return openTopic(state.topic.id).then(function () {
+          say(lines.slice(0, 1), "ok", document.getElementById("form-msgs"));
+          (res.warnings || []).forEach(function (w) { document.getElementById("form-msgs").appendChild(el("li", { class: "warn", text: w })); });
+          return loadTopics();
+        });
+      })
+      .catch(function (err) { btn.disabled = false; say(err.errors || [err.message], "", document.getElementById("form-msgs")); });
+  }
+
+  function removeTopic() {
+    if (!window.confirm("Удалить тему «" + state.topic.title + "»? Копия останется во вкладке «История».")) return;
+    api("DELETE", "/api/admin/scenarios/" + encodeURIComponent(state.topic.id)).then(function () {
+      state = null;
+      document.getElementById("editor").textContent = "";
+      document.getElementById("editor").appendChild(el("p", { class: "hint", text: "Тема удалена." }));
+      document.getElementById("chart").textContent = "";
+      return loadTopics();
+    }).catch(fail);
+  }
+
+  function clean(text) { return String(text).replace(/["<>&#;`\\{}\[\]()|]/g, " ").replace(/\s+/g, " ").trim().slice(0, 38) || "…"; }
+
+  function chartSource() {
+    var nodes = state.flow.nodes, lines = ["flowchart TD"], ord = order();
+    Object.keys(nodes).forEach(function (id) {
+      lines.push("  n_" + id + "[\"" + clean(nodes[id].text) + "\"]");
+      if (TERMINAL[nodes[id].type]) lines.push("  style n_" + id + " fill:#e0efe4,stroke:#1d5a37");
+      if (ord.unreachable.indexOf(id) >= 0) lines.push("  style n_" + id + " fill:#f7e5dc,stroke:#823c22");
+    });
+    Object.keys(nodes).forEach(function (id) {
+      var n = nodes[id];
+      (n.options || []).forEach(function (o) {
+        if (o.next && o.next.indexOf(":") < 0 && nodes[o.next]) lines.push("  n_" + id + " -->|\"" + clean(o.label) + "\"| n_" + o.next);
+      });
+      if (n.next && n.next.indexOf(":") < 0 && nodes[n.next]) lines.push("  n_" + id + " --> n_" + n.next);
+      if (n.stop_if && n.stop_if.next && n.stop_if.next.indexOf(":") < 0 && nodes[n.stop_if.next]) lines.push("  n_" + id + " -.->|\"меньше " + clean(n.stop_if.below) + "\"| n_" + n.stop_if.next);
+    });
+    return lines.join("\n");
+  }
+
+  function loadMermaid() {
+    if (mermaidReady) return mermaidReady;
+    mermaidReady = new Promise(function (resolve, reject) {
+      if (window.mermaid) return resolve(window.mermaid);
+      var s = document.createElement("script");
+      s.src = "https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js";
+      s.onload = function () { window.mermaid.initialize({ startOnLoad: false, securityLevel: "strict", flowchart: { htmlLabels: false } }); resolve(window.mermaid); };
+      s.onerror = function () { reject(new Error("no mermaid")); };
+      document.head.appendChild(s);
+    });
+    return mermaidReady;
+  }
+
+  var drawCount = 0;
+  function scheduleChart() {
+    clearTimeout(chartTimer);
+    chartTimer = setTimeout(drawChart, 350);
+  }
+
+  function drawChart() {
+    var host = document.getElementById("chart");
+    if (!state) { host.textContent = ""; return; }
+    loadMermaid().then(function (m) {
+      drawCount += 1;
+      return m.render("graph" + drawCount, chartSource());
+    }).then(function (out) {
+      host.innerHTML = out.svg;
+      Array.prototype.forEach.call(host.querySelectorAll("g.node"), function (g) {
+        var match = /flowchart-n_(.+)-\d+$/.exec(g.id);
+        if (!match) return;
+        g.style.cursor = "pointer";
+        g.addEventListener("click", function () { focusStep(match[1]); });
+      });
+    }).catch(function () {
+      host.textContent = "Схему не удалось нарисовать (нет доступа к библиотеке схем). Редактор работает без неё.";
+    });
+  }
+
+  function loadHistory() {
+    api("GET", "/api/admin/scenario-history").then(function (list) {
+      var box = document.getElementById("history");
+      box.textContent = "";
+      if (!list.length) box.appendChild(el("p", { class: "hint", text: "Пока нет сохранённых версий." }));
+      var names = { save: "правка", create: "создание", delete: "удаление", restore: "откат" };
+      list.forEach(function (h) {
+        var when = new Date(h.time).toLocaleString("ru-RU");
+        box.appendChild(el("div", { class: "step" }, [
+          el("div", { text: h.title }),
+          el("div", { class: "hint", text: (names[h.action] || h.action) + ", " + when + ". Версия до этого действия." }),
+          el("button", { class: "small", type: "button", text: "Восстановить", onclick: function () {
+            if (!window.confirm("Восстановить тему «" + h.title + "» в состояние до этого действия?")) return;
+            api("POST", "/api/admin/scenario-history/" + encodeURIComponent(h.stamp) + "/restore").then(function (r) {
+              return loadTopics(r.id).then(loadHistory);
+            }).catch(fail);
+          } })
+        ]));
+      });
+    }).catch(fail);
+  }
+
+  function tab(name) {
+    document.getElementById("topics").hidden = name !== "topics";
+    document.getElementById("history").hidden = name !== "history";
+    document.getElementById("tab-topics").setAttribute("aria-selected", name === "topics");
+    document.getElementById("tab-history").setAttribute("aria-selected", name === "history");
+    if (name === "history") loadHistory();
+  }
+
+  document.getElementById("tab-topics").addEventListener("click", function () { tab("topics"); });
+  document.getElementById("tab-history").addEventListener("click", function () { tab("history"); });
+
+  document.getElementById("create").addEventListener("click", function () {
+    var id = document.getElementById("new-id").value.trim();
+    var title = document.getElementById("new-title").value.trim();
+    api("POST", "/api/admin/scenarios", { id: id, title: title, section: document.getElementById("new-section").value })
+      .then(function () { document.getElementById("new-id").value = ""; document.getElementById("new-title").value = ""; return loadTopics(id); })
+      .catch(fail);
+  });
+
+  document.getElementById("login").addEventListener("click", function () {
+    try { sessionStorage.setItem("rayKey", keyEl.value); } catch (e) {}
+    say([]);
+    loadTopics().catch(fail);
+  });
+  keyEl.addEventListener("keydown", function (e) { if (e.key === "Enter") document.getElementById("login").click(); });
+  if (keyEl.value) loadTopics().catch(function () {});
+})();
+</script>
+</body>
+</html>
