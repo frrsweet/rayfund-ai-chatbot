@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f7f2">
+  <title>Чат с фондом РЭЙ</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/chat.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="brand">РЭЙ</span>
+      <div><h1>Чат с фондом</h1><p>Помощь бездомным животным</p></div>
+    </header>
+    <aside>Локальная версия. Заявки сохраняются на этом компьютере. Фонд их не получает.</aside>
+    <div id="path" aria-label="Текущая тема"></div>
+    <div id="conversation" role="log" aria-live="polite" aria-label="Сообщения"></div>
+    <section id="controls" aria-label="Ответ и навигация">
+      <div id="error" role="alert"></div>
+      <div id="captcha" hidden>
+        <p>Слишком много сообщений подряд. Подтвердите, что вы не робот, чтобы продолжить:</p>
+        <div id="captchaBox"></div>
+      </div>
+      <div id="options"></div>
+      <form id="response" hidden>
+        <div id="inputs"></div>
+        <button type="submit" class="send">Отправить</button>
+      </form>
+      <nav id="actions" aria-label="Навигация по темам"></nav>
+    </section>
+  </main>
+</body>
+</html>

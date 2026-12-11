@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Журнал и заявки</title>
+<style>
+  body{margin:0;font:15px/1.45 "Segoe UI",Arial,sans-serif;color:#203a30;background:#edf0e9}
+  header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:14px 20px;background:#fffefa;border-bottom:1px solid #d4dbcf}
+  h1{font-size:18px;margin:0;flex:1}
+  input{border:1px solid #afbdad;border-radius:8px;padding:8px 10px;font:inherit}
+  button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid #b7c7b5;background:#fff;color:#214934;padding:8px 14px}
+  button.primary{background:#214934;color:#fff;border-color:#214934}
+  button[aria-selected="true"]{background:#efce69;border-color:#ba8b26}
+  button:focus-visible,input:focus-visible{outline:3px solid #ba8b26;outline-offset:2px}
+  nav{display:flex;gap:8px;padding:12px 20px 0}
+  .wrap{overflow-x:auto;padding:12px 20px 24px}
+  table{border-collapse:collapse;width:100%;background:#fffefa;font-size:14px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #e3e8df;vertical-align:top}
+  th{background:#f1f5ec;font-weight:600}
+  td.text{max-width:460px;white-space:pre-wrap;overflow-wrap:anywhere}
+  tr.user td.role{color:#205e48;font-weight:600}
+  tr.fallback td.status,tr.error td.status{color:#823c22;font-weight:600}
+  pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.4 Consolas,monospace}
+  #msg{padding:8px 20px 0;color:#823c22;min-height:1.4em}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <h1>Журнал и заявки</h1>
+  <input id="key" type="password" placeholder="Ключ доступа" aria-label="Ключ доступа" autocomplete="off">
+  <button id="go" class="primary" type="button">Показать</button>
+</header>
+<nav role="tablist">
+  <button id="tab-messages" role="tab" aria-selected="true" type="button">Сообщения</button>
+  <button id="tab-apps" role="tab" aria-selected="false" type="button">Заявки</button>
+</nav>
+<p id="msg" role="alert"></p>
+<div class="wrap" id="messages">
+  <table>
+    <thead><tr><th>Время (UTC)</th><th>Сессия</th><th>Кто</th><th>Текст</th><th>Тема</th><th>Score</th><th>Статус</th></tr></thead>
+    <tbody id="message-rows"></tbody>
+  </table>
+</div>
+<div class="wrap" id="apps" hidden>
+  <table>
+    <thead><tr><th>№</th><th>Время (UTC)</th><th>Сценарий</th><th>Поля заявки</th></tr></thead>
+    <tbody id="app-rows"></tbody>
+  </table>
+</div>
+<script>
+  var timer = null;
+  var current = "messages";
+  var keyEl = document.getElementById("key");
+  var msgEl = document.getElementById("msg");
+
+  function cell(text, cls) {
+    var td = document.createElement("td");
+    if (cls) td.className = cls;
+    td.textContent = text == null ? "" : text;
+    return td;
+  }
+
+  function when(value) {
+    var d = new Date(value.replace(" ", "T") + "Z");
+    return isNaN(d) ? value : d.toLocaleString("ru-RU");
+  }
+
+  function request(path) {
+    return fetch(path, { headers: { "X-Admin-Key": keyEl.value } }).then(function (r) {
+      if (r.status === 401) throw new Error("Неверный ключ доступа");
+      if (!r.ok) throw new Error("Ошибка загрузки");
+      return r.json();
+    });
+  }
+
+  function loadMessages() {
+    return request("/api/admin/messages?limit=300").then(function (data) {
+      var rows = document.getElementById("message-rows");
+      rows.replaceChildren();
+      data.forEach(function (m) {
+        var tr = document.createElement("tr");
+        tr.className = m.role + " " + (m.status || "");
+        tr.appendChild(cell(when(m.created_utc)));
+        tr.appendChild(cell(m.session_id.slice(0, 8)));
+        tr.appendChild(cell(m.role === "user" ? "Пользователь" : "Бот", "role"));
+        tr.appendChild(cell(m.text, "text"));
+        tr.appendChild(cell(m.intent));
+        tr.appendChild(cell(m.score == null ? "" : m.score.toFixed(2)));
+        tr.appendChild(cell(m.status, "status"));
+        rows.appendChild(tr);
+      });
+    });
+  }
+
+  function loadApps() {
+    return request("/api/admin/applications").then(function (data) {
+      var rows = document.getElementById("app-rows");
+      rows.replaceChildren();
+      data.forEach(function (a) {
+        var tr = document.createElement("tr");
+        var td = document.createElement("td");
+        var pre = document.createElement("pre");
+        pre.textContent = JSON.stringify(a.fields, null, 2);
+        td.appendChild(pre);
+        tr.appendChild(cell(a.id));
+        tr.appendChild(cell(when(a.created_utc)));
+        tr.appendChild(cell(a.scenario));
+        tr.appendChild(td);
+        rows.appendChild(tr);
+      });
+    });
+  }
+
+  function refresh() {
+    var job = current === "messages" ? loadMessages() : loadApps();
+    job.then(function () {
+      msgEl.textContent = "";
+    }).catch(function (e) {
+      msgEl.textContent = e.message;
+      clearInterval(timer);
+    });
+  }
+
+  function select(name) {
+    current = name;
+    document.getElementById("messages").hidden = name !== "messages";
+    document.getElementById("apps").hidden = name !== "apps";
+    document.getElementById("tab-messages").setAttribute("aria-selected", String(name === "messages"));
+    document.getElementById("tab-apps").setAttribute("aria-selected", String(name === "apps"));
+    if (keyEl.value) refresh();
+  }
+
+  document.getElementById("go").addEventListener("click", function () {
+    clearInterval(timer);
+    refresh();
+    timer = setInterval(refresh, 5000);
+  });
+  document.getElementById("tab-messages").addEventListener("click", function () { select("messages"); });
+  document.getElementById("tab-apps").addEventListener("click", function () { select("apps"); });
+</script>
+</body>
+</html>
