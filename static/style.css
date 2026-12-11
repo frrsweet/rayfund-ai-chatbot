@@ -54,6 +54,8 @@ textarea { resize: vertical; }
 #actions:empty, #error:empty { display: none; }
 #actions button { border: 0; background: none; padding: 5px 0; text-decoration: underline; text-underline-offset: 3px; font-size: .88rem; }
 #error { margin-bottom: 10px; color: #823c22; }
+#captcha { margin-bottom: 12px; padding: 12px 14px; background: #fdf6e3; border: 1px solid #e3cf8f; border-radius: 10px; }
+#captcha p { margin: 0 0 10px; font-size: .88rem; color: #665420; }
 :focus-visible { outline: 3px solid #ba8b26; outline-offset: 2px; }
 button:disabled { opacity: .55; cursor: wait; }
 @media (max-width: 620px) {

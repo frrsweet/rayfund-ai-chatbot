@@ -1,12 +1,14 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 try:
     from fastapi.testclient import TestClient
 except ImportError:
     raise unittest.SkipTest("Для API-тестов нужен httpx: pip install -r requirements-dev.txt")
 
+from app import main
 from app.config import Settings
 from app.main import create_app
 
@@ -65,6 +67,38 @@ class ApiTests(unittest.TestCase):
         codes = [self.client.post("/api/chat", json={"session_id": SID, "action": "resume"},
                                   headers={"X-Forwarded-For": f"10.0.0.{i}"}).status_code for i in range(3)]
         self.assertEqual(codes, [200, 200, 200])
+
+    def test_global_rate_limit(self):
+        self.make(global_rate_limit=3, rate_limit=1000)
+        codes = [self.chat(action="resume").status_code for _ in range(4)]
+        self.assertEqual(codes, [200, 200, 200, 503])
+
+    def test_captcha_required_after_threshold_then_verified(self):
+        self.make(captcha_threshold=2, captcha_window=120, captcha_cooldown=600,
+                   recaptcha_secret_key="test-secret", recaptcha_site_key="test-site-key")
+        self.assertEqual(self.chat(action="resume").status_code, 200)
+        self.assertEqual(self.chat(action="resume").status_code, 200)
+        blocked = self.chat(action="resume")
+        self.assertEqual(blocked.status_code, 429)
+        self.assertTrue(blocked.json()["captcha_required"])
+        self.assertEqual(blocked.json()["site_key"], "test-site-key")
+
+        with patch.object(main, "verify_recaptcha", return_value=False):
+            still_blocked = self.chat(action="resume", captcha_token="wrong")
+            self.assertEqual(still_blocked.status_code, 429)
+
+        with patch.object(main, "verify_recaptcha", return_value=True) as mocked:
+            ok = self.chat(action="resume", captcha_token="right")
+            self.assertEqual(ok.status_code, 200)
+            mocked.assert_called_once()
+
+        # После успешной проверки счётчик сброшен — капча не требуется снова сразу.
+        self.assertEqual(self.chat(action="resume").status_code, 200)
+
+    def test_config_exposes_site_key_only_when_configured(self):
+        self.assertEqual(self.client.get("/api/config").json(), {"captcha_site_key": ""})
+        self.make(recaptcha_secret_key="s", recaptcha_site_key="public-key")
+        self.assertEqual(self.client.get("/api/config").json(), {"captcha_site_key": "public-key"})
 
     def test_admin_requires_key(self):
         for path in ["/api/admin/messages", "/api/admin/applications"]:

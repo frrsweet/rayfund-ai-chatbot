@@ -19,6 +19,10 @@
     <div id="conversation" role="log" aria-live="polite" aria-label="Сообщения"></div>
     <section id="controls" aria-label="Ответ и навигация">
       <div id="error" role="alert"></div>
+      <div id="captcha" hidden>
+        <p>Слишком много сообщений подряд. Подтвердите, что вы не робот, чтобы продолжить:</p>
+        <div id="captchaBox"></div>
+      </div>
       <div id="options"></div>
       <form id="response" hidden>
         <div id="inputs"></div>

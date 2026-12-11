@@ -174,6 +174,57 @@ class ScenarioTests(unittest.TestCase):
         self.assertEqual(service.chat(cmd)["status"], "saved")
         self.assertEqual(len(self.saved), 1)
 
+    def test_back_undoes_one_step(self):
+        s = Dialogue()
+        self.engine.start(s, "become_volunteer")
+        self.assertEqual(s.step, "location")
+        self.engine.respond(s, {"text": "Москва"})
+        self.assertEqual(s.step, "age")
+        self.assertFalse(self.engine.respond(s, {"action": "back"})["error"])
+        self.assertEqual(s.step, "location")
+        self.assertFalse(s.data)
+        # Повторный ответ проходит как обычно — история не испортилась.
+        self.engine.respond(s, {"text": "Москва"})
+        self.assertEqual(s.step, "age")
+
+    def test_back_restores_cleared_data_on_stop(self):
+        s = Dialogue()
+        self.engine.start(s, "become_volunteer")
+        self.engine.respond(s, {"text": "Москва"})
+        self.assertEqual(self.engine.respond(s, {"text": "17"})["status"], "stop")
+        self.assertFalse(s.data)
+        self.engine.respond(s, {"action": "back"})
+        self.assertEqual(s.step, "age")
+        self.assertEqual(s.data["request"]["Расположение"], "Москва")
+
+    def test_back_undoes_topics_and_home_navigation(self):
+        s = Dialogue()
+        self.engine.start(s, "become_volunteer")
+        self.engine.respond(s, {"action": "topics"})
+        self.assertEqual(s.section, "2")
+        self.assertFalse(s.topic)
+        self.engine.respond(s, {"action": "home"})
+        self.assertFalse(s.section)
+        self.engine.respond(s, {"action": "back"})
+        self.assertEqual(s.section, "2")
+        self.engine.respond(s, {"action": "back"})
+        self.assertEqual(s.topic, "become_volunteer")
+        self.assertEqual(s.step, "location")
+
+    def test_back_at_start_returns_error(self):
+        s = Dialogue()
+        view = self.engine.respond(s, {"action": "back"})
+        self.assertTrue(view["error"])
+
+    def test_back_button_shown_only_when_history_exists(self):
+        s = Dialogue()
+        view = self.engine.render(s)
+        self.assertNotIn("back", [a.get("action") for a in view["actions"]])
+        self.engine.start(s, "become_volunteer")
+        self.engine.respond(s, {"text": "Москва"})
+        view = self.engine.render(s)
+        self.assertIn("back", [a.get("action") for a in view["actions"]])
+
     def test_menu_and_free_text(self):
         for phrase, key in [("как стать волонтёром", "become_volunteer"),
                             ("нашёл собаку на улице что делать", "found_animal_what_to_do")]:

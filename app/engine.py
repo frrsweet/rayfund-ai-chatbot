@@ -1,4 +1,5 @@
 """Stateful dialogue over the editable intents index and scenario graphs."""
+import copy
 import json
 import re
 from dataclasses import dataclass, field
@@ -47,6 +48,7 @@ class Dialogue:
     revision: int = 0
     ticket: str = ""
     draft_id: str = field(default_factory=lambda: uuid4().hex)
+    history: list = field(default_factory=list)
 
     def reset(self, section=""):
         self.section, self.topic, self.step = section, "", ""
@@ -54,18 +56,32 @@ class Dialogue:
         self.ticket = ""
         self.draft_id = uuid4().hex
 
+    def snapshot(self):
+        return (self.section, self.topic, self.step, copy.deepcopy(self.data), self.ticket, self.draft_id)
+
+    def restore(self, snapshot):
+        self.section, self.topic, self.step, self.data, self.ticket, self.draft_id = snapshot
+
 
 def button(title, **command):
     return {"title": title, **command}
 
 
 class Engine:
+    HISTORY_LIMIT = 50
+
     def __init__(self, catalog, submit):
         self.catalog = catalog
         self.submit = submit
 
     def current(self, s):
         return self.catalog.flows[s.topic]["nodes"][s.step]
+
+    def remember(self, s):
+        """Save a snapshot right before a mutating step, so `back` can undo it."""
+        s.history.append(s.snapshot())
+        if len(s.history) > self.HISTORY_LIMIT:
+            s.history.pop(0)
 
     def render(self, s, error=None):
         c = self.catalog
@@ -101,6 +117,8 @@ class Engine:
             result["actions"].append(button("К темам раздела", action="topics"))
         if s.section:
             result["actions"].append(button("В главное меню", action="home"))
+        if s.history:
+            result["actions"].insert(0, button("Назад", action="back"))
         return result
 
     def record(self, s, node, value):
@@ -142,11 +160,13 @@ class Engine:
             return self.render(s)
         for key, title in self.catalog.sections.items():
             if normalized(text) == normalized(title):
+                self.remember(s)
                 s.reset(key)
                 return self.render(s)
         ranks = self.catalog.match(text, s.section)
         if ranks and ranks[0][0] >= .76 and (len(ranks) == 1 or ranks[0][0] - ranks[1][0] > .06):
             score, key = ranks[0]
+            self.remember(s)
             self.start(s, key)
             view = self.render(s)
             view["score"] = round(score, 3)
@@ -168,16 +188,24 @@ class Engine:
         if "revision" in msg and msg["revision"] != s.revision:
             return self.render(s, "Диалог уже изменился. Ниже его текущий шаг.")
         s.revision += 1
+        if action == "back":
+            if not s.history:
+                return self.render(s, "Это начало разговора — отступать некуда.")
+            s.restore(s.history.pop())
+            return self.render(s)
         if action in {"home", "topics"}:
+            self.remember(s)
             s.reset(s.section if action == "topics" else "")
             return self.render(s)
         if action and action.startswith("section:") and action[8:] in self.catalog.sections:
+            self.remember(s)
             s.reset(action[8:])
             return self.render(s)
         if "intent_id" in msg:
             key = msg["intent_id"]
             if key not in self.catalog.intents:
                 return self.render(s, "Такой темы нет. Выберите тему из списка.")
+            self.remember(s)
             self.start(s, key)
             return self.render(s)
         text = msg.get("text", "").strip()
@@ -188,6 +216,7 @@ class Engine:
         if kind in {"stop", "submit", "link", "info"}:
             return self.render(s)
         if action == "skip" and node.get("optional"):
+            self.remember(s)
             self.enter(s, node["next"])
         elif kind == "choice":
             selection = msg.get("choice", text)
@@ -195,12 +224,14 @@ class Engine:
                         normalized(o["label"]) == normalized(selection)), None)
             if opt is None:
                 return self.render(s, "Выберите один из предложенных ответов.")
+            self.remember(s)
             self.choose(s, node, opt)
         else:
             try:
                 value = validated(kind, text, msg.get("name"))
             except ValueError as exc:
                 return self.render(s, str(exc))
+            self.remember(s)
             rule = node.get("stop_if")
             if rule and value < rule["below"]:
                 self.enter(s, rule["next"])

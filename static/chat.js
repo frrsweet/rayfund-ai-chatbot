@@ -17,6 +17,43 @@ if (!session) {
 let view = null;
 let busy = false;
 let lastPrompt = "";
+let pendingRetry = null; // {command, echo} — заявка, ждущая решения капчи
+let recaptchaReady = null; // Promise, загружающий api.js один раз
+
+function loadRecaptchaScript() {
+  if (recaptchaReady) return recaptchaReady;
+  recaptchaReady = new Promise(resolve => {
+    window.__rayfundCaptchaLoaded = resolve;
+    if (window.grecaptcha && window.grecaptcha.render) return resolve();
+    const script = document.createElement("script");
+    script.src = "https://www.google.com/recaptcha/api.js?onload=__rayfundCaptchaLoaded&render=explicit";
+    script.async = true;
+    script.defer = true;
+    document.head.appendChild(script);
+  });
+  return recaptchaReady;
+}
+
+async function showCaptcha(siteKey) {
+  const box = el("captchaBox");
+  const wrap = el("captcha");
+  if (!box || !wrap || !siteKey) {
+    el("error").textContent = "Нужна проверка «не робот», но на сервере не настроен ключ reCAPTCHA.";
+    return;
+  }
+  await loadRecaptchaScript();
+  box.innerHTML = "";
+  wrap.hidden = false;
+  window.grecaptcha.render(box, {
+    sitekey: siteKey,
+    callback: token => {
+      wrap.hidden = true;
+      const retry = pendingRetry;
+      pendingRetry = null;
+      if (retry) send(retry.command, retry.echo, token);
+    },
+  });
+}
 
 function message(text, own = false) {
   const bubble = document.createElement("div");
@@ -94,17 +131,26 @@ function render(next, echo) {
   }
 }
 
-async function send(command, echo = "") {
+async function send(command, echo = "", captchaToken = "") {
   if (busy) return;
   busy = true;
   document.querySelectorAll("button").forEach(b => b.disabled = true);
   try {
     const body = {session_id: session, ...command};
     if (view) body.revision = view.revision;
+    if (captchaToken) body.captcha_token = captchaToken;
     const res = await fetch("/api/chat", {method: "POST",
       headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
     const next = await res.json();
-    if (!res.ok) throw new Error(next.error || "Сервер не смог обработать ответ.");
+    if (!res.ok) {
+      if (next.captcha_required) {
+        pendingRetry = {command, echo};
+        el("error").textContent = next.error || "Подтвердите, что вы не робот.";
+        await showCaptcha(next.site_key);
+        return;
+      }
+      throw new Error(next.error || "Сервер не смог обработать ответ.");
+    }
     render(next, echo);
   } catch (err) {
     el("error").textContent = err instanceof TypeError
